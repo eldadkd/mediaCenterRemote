@@ -17,8 +17,9 @@ android {
         applicationId = "com.eldadkd.mediacenter"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // The release workflow passes these from the git tag (v1.2.3 -> 1.2.3 / 10203).
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
     }
 
     // Release key lives outside the repo; keystore.properties (git-ignored) points to it.
