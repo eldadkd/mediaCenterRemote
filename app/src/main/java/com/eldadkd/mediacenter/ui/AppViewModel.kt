@@ -365,7 +365,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Search
 
-    fun setQuery(q: String) = _search.update { it.copy(query = q) }
+    /** An empty search box goes back to the start screen (account home / hint). */
+    fun setQuery(q: String) {
+        if (q.isEmpty()) {
+            searchJob?.cancel()
+            _search.update { SearchState(filter = it.filter) }
+        } else {
+            _search.update { it.copy(query = q) }
+        }
+    }
 
     fun setFilter(f: SearchFilter) {
         _search.update { it.copy(filter = f) }
