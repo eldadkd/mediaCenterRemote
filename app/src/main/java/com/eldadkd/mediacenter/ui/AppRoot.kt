@@ -70,6 +70,7 @@ fun AppRoot(vm: AppViewModel) {
     val choice by vm.choice.collectAsStateWithLifecycle()
     val playlist by vm.playlist.collectAsStateWithLifecycle()
     val serverStatus by vm.serverStatus.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
 
     var showConnection by rememberSaveable { mutableStateOf(false) }
     var showFavourites by rememberSaveable { mutableStateOf(false) }
@@ -116,6 +117,7 @@ fun AppRoot(vm: AppViewModel) {
                     }
                 },
             )
+            update?.let { UpdateBanner(it, onUpdate = vm::startUpdate, onDismiss = vm::dismissUpdate) }
             val open = playlist
             if (open != null) PlaylistScreen(vm, open, Modifier.weight(1f))
             else SearchScreen(vm, onLogin = { showYouTubeLogin = true }, modifier = Modifier.weight(1f))

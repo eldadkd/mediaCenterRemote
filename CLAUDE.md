@@ -38,7 +38,7 @@ UI is Hebrew, right to left. Read `README.md` (Hebrew) for features and build st
    - Menu: status / log / stop all downloads (server), remote, connection. YouTube login is a stub.
    - Share a link from the YouTube app → same sheet.
 4. Known gaps (don't start without asking): QR pairing of family phones, YouTube login, drag-reorder in queue,
-   Kodi WebSocket notifications (app polls Kodi every 1 s while on screen), in-app update check.
+   Kodi WebSocket notifications (app polls Kodi every 1 s while on screen).
 
 ## Server: ../osmc-yt-service (uncommitted changes!)
 
@@ -61,3 +61,11 @@ can remove music-queue items.
   (mini, full, queue), `FavouritesPanel`, `RemoteSheet`, `ConnectionScreen`, `ServerDialogs`, `VolumeHud`.
 - `util/YouTubeIds.kt` video id / title from Kodi playlist entries (`/stream/<id>/<title>`, `ytm-… [<id>].mp3`).
 - Colours in `ui/Theme.kt` match the mockup. Media transport rows and the remote d-pad are forced LTR on purpose.
+
+## Releases and in-app update
+
+- Publishing a GitHub release tagged `vX.Y.Z` runs `.github/workflows/release.yml`: signed APK attached to the release,
+  versionCode = X*10000 + Y*100 + Z. Key: `~/.android/mediacenter-release.jks` + git-ignored `keystore.properties`,
+  and the same as repo secrets. The repo is public so the app can read releases without a token.
+- `data/AppUpdater.kt`: on app start (release builds only, max every 6 h) checks `releases/latest`; `UpdateBanner`
+  downloads the APK into cache and opens Android's installer (FileProvider `${applicationId}.files`).

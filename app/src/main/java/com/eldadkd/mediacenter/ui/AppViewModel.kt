@@ -5,6 +5,8 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.eldadkd.mediacenter.App
+import com.eldadkd.mediacenter.data.AppRelease
+import com.eldadkd.mediacenter.data.AppUpdater
 import com.eldadkd.mediacenter.data.Connection
 import com.eldadkd.mediacenter.data.DirEntry
 import com.eldadkd.mediacenter.data.Favourite
@@ -75,6 +77,8 @@ data class PlaylistView(
     val next: Page? = null,
 )
 
+data class UpdateState(val release: AppRelease, val progress: Float? = null)
+
 /** A song or playlist the user tapped (or shared) and is choosing what to do with. */
 data class PendingChoice(val url: String, val title: String, val subtitle: String, val thumbnail: String?, val isPlaylist: Boolean)
 
@@ -132,6 +136,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _volumeHud = MutableStateFlow<Pair<Int, Long>?>(null)
     val volumeHud: StateFlow<Pair<Int, Long>?> = _volumeHud.asStateFlow()
 
+    /** A newer app version on GitHub; progress is non-null while downloading. */
+    private val _update = MutableStateFlow<UpdateState?>(null)
+    val update: StateFlow<UpdateState?> = _update.asStateFlow()
+    private val updater = AppUpdater(app, application.http)
+    private var lastUpdateCheck = 0L
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
@@ -144,6 +154,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStart() {
         if (stoppedAt != 0L && SystemClock.elapsedRealtime() - stoppedAt > 5 * 60_000) autoExpandPending = true
+        checkForUpdate()
         if (pollJob?.isActive == true) return
         pollJob = viewModelScope.launch {
             while (isActive) {
@@ -156,6 +167,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onStop() {
         stoppedAt = SystemClock.elapsedRealtime()
         pollJob?.cancel()
+    }
+
+    // ---- App update from GitHub releases.
+
+    /** At most every 6 hours; a failed check (offline, rate limit) just stays quiet. */
+    private fun checkForUpdate() {
+        val now = SystemClock.elapsedRealtime()
+        if (lastUpdateCheck != 0L && now - lastUpdateCheck < 6 * 3600_000L) return
+        lastUpdateCheck = now
+        viewModelScope.launch {
+            val release = runCatching { updater.newerRelease() }.getOrNull() ?: return@launch
+            if (_update.value == null) _update.value = UpdateState(release)
+        }
+    }
+
+    fun startUpdate() {
+        val state = _update.value ?: return
+        if (state.progress != null) return
+        _update.value = state.copy(progress = 0f)
+        viewModelScope.launch {
+            try {
+                val apk = updater.download(state.release) { p -> _update.update { it?.copy(progress = p) } }
+                _update.value = state
+                updater.install(apk)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _update.value = state
+                _messages.tryEmit("ההורדה נכשלה: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        if (_update.value?.progress == null) _update.value = null
     }
 
     private suspend fun poll() {
