@@ -65,6 +65,16 @@ data class AccountState(
     val error: String? = null,
 )
 
+/** A playlist opened from search or home: its songs, and a button to play it on Kodi. */
+data class PlaylistView(
+    val playlist: YtResult,
+    val items: List<YtResult> = emptyList(),
+    val loading: Boolean = true,
+    val loadingMore: Boolean = false,
+    val error: String? = null,
+    val next: Page? = null,
+)
+
 /** A song or playlist the user tapped (or shared) and is choosing what to do with. */
 data class PendingChoice(val url: String, val title: String, val subtitle: String, val thumbnail: String?, val isPlaylist: Boolean)
 
@@ -110,6 +120,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val account = application.youTubeAccount
     private val _account = MutableStateFlow(AccountState(loggedIn = account.loggedIn))
     val accountState: StateFlow<AccountState> = _account.asStateFlow()
+
+    private val _playlist = MutableStateFlow<PlaylistView?>(null)
+    val playlist: StateFlow<PlaylistView?> = _playlist.asStateFlow()
+    private var playlistJob: Job? = null
 
     private val _choice = MutableStateFlow<PendingChoice?>(null)
     val choice: StateFlow<PendingChoice?> = _choice.asStateFlow()
@@ -250,8 +264,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Server actions
 
     fun choose(result: YtResult) {
-        val c = PendingChoice(result.url, result.title, result.subtitle, result.thumbnail, result.isPlaylist)
-        if (result.isPlaylist && player.value == null) send(c.url, PlayAction.Play) else _choice.value = c
+        if (result.isPlaylist) openPlaylist(result)
+        else _choice.value = PendingChoice(result.url, result.title, result.subtitle, result.thumbnail, false)
+    }
+
+    /** "Play on Kodi" in the playlist view: plays at once when Kodi is idle, else asks now / next / end. */
+    fun playPlaylist() {
+        val p = _playlist.value?.playlist ?: return
+        if (player.value == null) send(p.url, PlayAction.Play)
+        else _choice.value = PendingChoice(p.url, p.title, p.subtitle, p.thumbnail, true)
+    }
+
+    // ---- Playlist view
+
+    fun openPlaylist(p: YtResult) {
+        playlistJob?.cancel()
+        _playlist.value = PlaylistView(p)
+        playlistJob = viewModelScope.launch {
+            try {
+                val page = application.youTube.playlist(p.url)
+                _playlist.update { it?.copy(loading = false, items = page.items, next = page.next) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("Playlist", "load failed", e)
+                _playlist.update { it?.copy(loading = false, error = "לא הצלחתי לטעון את השירים (${e.javaClass.simpleName})") }
+            }
+        }
+    }
+
+    fun closePlaylist() {
+        playlistJob?.cancel()
+        _playlist.value = null
+    }
+
+    fun loadMorePlaylist() {
+        val v = _playlist.value ?: return
+        val next = v.next ?: return
+        if (v.loading || v.loadingMore) return
+        _playlist.update { it?.copy(loadingMore = true) }
+        playlistJob = viewModelScope.launch {
+            try {
+                val page = application.youTube.morePlaylist(next)
+                _playlist.update { it?.copy(loadingMore = false, items = it.items + page.items, next = page.next) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _playlist.update { it?.copy(loadingMore = false, next = null) }
+            }
+        }
     }
 
     fun shared(url: String) {

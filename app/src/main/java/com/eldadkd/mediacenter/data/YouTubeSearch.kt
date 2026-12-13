@@ -14,6 +14,7 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.playlist.PlaylistExtractor
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchExtractor
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
@@ -42,7 +43,38 @@ class YouTubeSearch(http: OkHttpClient) {
         extractor = ex
         val page = ex.initialPage
         val suggestion = runCatching { ex.searchSuggestion.takeIf { it.isNotBlank() } }.getOrNull()
-        ResultPage(page.items.mapNotNull(::toResult), page.nextPage, suggestion)
+        val items = page.items.mapNotNull(::toResult)
+        val mix = if (filter == SearchFilter.Playlists) null else items.firstOrNull { !it.isPlaylist }?.let(::mixOf)
+        ResultPage(listOfNotNull(mix) + items, page.nextPage, suggestion)
+    }
+
+    /** YouTube's auto-generated Mix ("radio") for a song, as a playlist result. */
+    private fun mixOf(song: YtResult): YtResult? {
+        val id = song.url.substringAfter("v=", "").substringBefore('&').ifBlank { return null }
+        return song.copy(
+            url = "https://www.youtube.com/watch?v=$id&list=RD$id",
+            title = "מיקס: ${song.title}",
+            subtitle = "שירים דומים מ-YouTube",
+            durationSec = 0,
+            isPlaylist = true,
+        )
+    }
+
+    private var playlistExtractor: PlaylistExtractor? = null
+
+    /** The songs of a playlist (also a Mix: watch?v=…&list=RD…). */
+    suspend fun playlist(url: String): ResultPage = withContext(Dispatchers.IO) {
+        val ex = ServiceList.YouTube.getPlaylistExtractor(url)
+        ex.fetchPage()
+        playlistExtractor = ex
+        val page = ex.initialPage
+        ResultPage(page.items.mapNotNull(::toResult), page.nextPage, null)
+    }
+
+    suspend fun morePlaylist(next: Page): ResultPage = withContext(Dispatchers.IO) {
+        val ex = playlistExtractor ?: return@withContext ResultPage(emptyList(), null, null)
+        val page = ex.getPage(next)
+        ResultPage(page.items.mapNotNull(::toResult), page.nextPage, null)
     }
 
     suspend fun more(next: Page): ResultPage = withContext(Dispatchers.IO) {

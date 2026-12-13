@@ -121,7 +121,7 @@ fun SearchScreen(vm: AppViewModel, onLogin: () -> Unit, modifier: Modifier = Mod
             s.error != null -> Message(s.error!!)
             !s.searched && acc.loggedIn -> AccountHome(acc, onRetry = vm::loadAccount, onPick = vm::choose)
             !s.searched -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Message("חפשו שיר, אמן או פלייליסט.\nשיר: בוחרים לנגן אותו לבד או להתחיל מסיבה.\nפלייליסט: נשלח כולו ל-Kodi.", Modifier)
+                Message("חפשו שיר, אמן או פלייליסט.\nשיר: בוחרים לנגן אותו לבד או להתחיל מסיבה.\nפלייליסט: רואים את השירים ומנגנים ב-Kodi.", Modifier)
                 Text(
                     "התחברות ל-YouTube לפלייליסטים שלך",
                     color = Palette.Accent,
@@ -151,13 +151,13 @@ fun SearchScreen(vm: AppViewModel, onLogin: () -> Unit, modifier: Modifier = Mod
 }
 
 @Composable
-private fun Message(text: String, modifier: Modifier = Modifier.fillMaxSize()) {
+internal fun Message(text: String, modifier: Modifier = Modifier.fillMaxSize()) {
     Box(modifier.padding(32.dp), contentAlignment = Alignment.Center) {
         Text(text, color = Palette.Muted, textAlign = TextAlign.Center, lineHeight = 22.sp)
     }
 }
 
-/** Signed in, before searching: the account's playlists (a row) and YouTube's suggestions (a list). */
+/** Signed in, before searching: the account's playlists (a row) and YouTube Music suggestions (a list). */
 @Composable
 private fun AccountHome(acc: AccountState, onRetry: () -> Unit, onPick: (YtResult) -> Unit) {
     when {
@@ -209,7 +209,7 @@ private fun PlaylistCard(p: YtResult, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ResultRow(r: YtResult, onClick: () -> Unit) {
+internal fun ResultRow(r: YtResult, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

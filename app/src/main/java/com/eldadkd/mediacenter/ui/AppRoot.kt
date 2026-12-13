@@ -68,6 +68,7 @@ fun AppRoot(vm: AppViewModel) {
     val player by vm.player.collectAsStateWithLifecycle()
     val expanded by vm.expanded.collectAsStateWithLifecycle()
     val choice by vm.choice.collectAsStateWithLifecycle()
+    val playlist by vm.playlist.collectAsStateWithLifecycle()
     val serverStatus by vm.serverStatus.collectAsStateWithLifecycle()
 
     var showConnection by rememberSaveable { mutableStateOf(false) }
@@ -82,6 +83,7 @@ fun AppRoot(vm: AppViewModel) {
     LaunchedEffect(reach) { if (reach == Reachability.NotConfigured) showConnection = true }
 
     BackHandler(showFavourites) { if (!vm.favourites.value.stack.isEmpty()) vm.browseBack() else showFavourites = false }
+    BackHandler(playlist != null) { vm.closePlaylist() }
     BackHandler(expanded && player != null && !showFavourites) { vm.collapse() }
 
     if (showYouTubeLogin) {
@@ -114,7 +116,9 @@ fun AppRoot(vm: AppViewModel) {
                     }
                 },
             )
-            SearchScreen(vm, onLogin = { showYouTubeLogin = true }, modifier = Modifier.weight(1f))
+            val open = playlist
+            if (open != null) PlaylistScreen(vm, open, Modifier.weight(1f))
+            else SearchScreen(vm, onLogin = { showYouTubeLogin = true }, modifier = Modifier.weight(1f))
             player?.let { p ->
                 MiniPlayer(p, onExpand = vm::expand, onPlayPause = vm::playPause, onNext = vm::next)
             }

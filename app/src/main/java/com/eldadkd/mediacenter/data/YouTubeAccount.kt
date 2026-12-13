@@ -42,22 +42,24 @@ class YouTubeAccount(context: Context, private val http: OkHttpClient) {
         _cookies.value = null
     }
 
-    /** Home page suggestions. */
-    suspend fun home(): List<YtResult> = YouTubeBrowseParser.items(browse("FEwhat_to_watch"))
-        .filterNot { it.isPlaylist && it.url.contains("list=RD") } // "Mix" radios the server can't play
+    /** Music suggestions: the YouTube Music home page (songs, albums and playlists only). */
+    suspend fun home(): List<YtResult> = YouTubeMusicParser.items(browse("FEmusic_home", music = true))
 
     /** The account's playlists (own and saved), Liked videos and Watch later first when present. */
     suspend fun playlists(): List<YtResult> = YouTubeBrowseParser.items(browse("FEplaylist_aggregation"))
         .filter { it.isPlaylist }
 
-    private suspend fun browse(browseId: String): JsonElement = withContext(Dispatchers.IO) {
+    private suspend fun browse(browseId: String, music: Boolean = false): JsonElement = withContext(Dispatchers.IO) {
+        val origin = if (music) MUSIC_ORIGIN else ORIGIN
+        val clientName = if (music) "WEB_REMIX" else "WEB"
+        val clientVersion = if (music) MUSIC_CLIENT_VERSION else CLIENT_VERSION
         val cookies = _cookies.value ?: throw IllegalStateException("not logged in")
         val sapisid = sapisid(cookies) ?: throw IllegalStateException("not logged in")
         val body = buildJsonObject {
             putJsonObject("context") {
                 putJsonObject("client") {
-                    put("clientName", "WEB")
-                    put("clientVersion", CLIENT_VERSION)
+                    put("clientName", clientName)
+                    put("clientVersion", clientVersion)
                     put("hl", "he")
                     put("gl", "IL")
                 }
@@ -65,16 +67,16 @@ class YouTubeAccount(context: Context, private val http: OkHttpClient) {
             put("browseId", browseId)
         }.toString()
         val req = Request.Builder()
-            .url("$ORIGIN/youtubei/v1/browse?prettyPrint=false")
+            .url("$origin/youtubei/v1/browse?prettyPrint=false")
             .post(body.toRequestBody("application/json".toMediaType()))
             .header("User-Agent", USER_AGENT)
             .header("Cookie", cookies)
-            .header("Authorization", authHeader(sapisid))
-            .header("Origin", ORIGIN)
-            .header("X-Origin", ORIGIN)
+            .header("Authorization", authHeader(sapisid, origin = origin))
+            .header("Origin", origin)
+            .header("X-Origin", origin)
             .header("X-Goog-AuthUser", "0")
-            .header("X-Youtube-Client-Name", "1")
-            .header("X-Youtube-Client-Version", CLIENT_VERSION)
+            .header("X-Youtube-Client-Name", if (music) "67" else "1")
+            .header("X-Youtube-Client-Version", clientVersion)
             .build()
         http.newCall(req).execute().use { resp ->
             if (resp.code == 401 || resp.code == 403) throw SignedOutException()
@@ -88,6 +90,8 @@ class YouTubeAccount(context: Context, private val http: OkHttpClient) {
     companion object {
         const val ORIGIN = "https://www.youtube.com"
         const val CLIENT_VERSION = "2.20251201.01.00"
+        const val MUSIC_ORIGIN = "https://music.youtube.com"
+        const val MUSIC_CLIENT_VERSION = "1.20251201.01.00"
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
         fun sapisid(cookies: String?): String? = cookies?.split(";")
@@ -97,8 +101,8 @@ class YouTubeAccount(context: Context, private val http: OkHttpClient) {
             ?.takeIf { it.isNotBlank() }
 
         /** youtube.com's own auth header: SHA-1 of "<time> <SAPISID> <origin>". */
-        fun authHeader(sapisid: String, nowSec: Long = System.currentTimeMillis() / 1000): String {
-            val hash = MessageDigest.getInstance("SHA-1").digest("$nowSec $sapisid $ORIGIN".toByteArray())
+        fun authHeader(sapisid: String, nowSec: Long = System.currentTimeMillis() / 1000, origin: String = ORIGIN): String {
+            val hash = MessageDigest.getInstance("SHA-1").digest("$nowSec $sapisid $origin".toByteArray())
                 .joinToString("") { "%02x".format(it) }
             return "SAPISIDHASH ${nowSec}_$hash"
         }
@@ -126,7 +130,7 @@ object YouTubeBrowseParser {
         return out.values.toList()
     }
 
-    private fun walk(e: JsonElement, visit: (String, JsonObject) -> Boolean) {
+    internal fun walk(e: JsonElement, visit: (String, JsonObject) -> Boolean) {
         when (e) {
             is JsonObject -> for ((k, v) in e) {
                 if (v is JsonObject && visit(k, v)) continue
@@ -216,7 +220,7 @@ object YouTubeBrowseParser {
     /** "25 סרטונים" / "1,204 videos" → 25 / 1204. */
     fun parseCount(s: String?): Long = s?.filter { it.isDigit() }?.toLongOrNull() ?: 0
 
-    private fun text(e: JsonElement?): String? {
+    internal fun text(e: JsonElement?): String? {
         val o = e as? JsonObject ?: return null
         o.str("simpleText")?.let { return it }
         o.str("content")?.let { return it }
@@ -224,12 +228,88 @@ object YouTubeBrowseParser {
         return runs.joinToString("") { (it as? JsonObject)?.str("text").orEmpty() }.ifBlank { null }
     }
 
-    private fun thumb(e: JsonElement?): String? {
+    internal fun thumb(e: JsonElement?): String? {
         val list = (e as? JsonObject)?.get("thumbnails") as? JsonArray ?: return null
         val url = (list.lastOrNull() as? JsonObject)?.str("url") ?: return null
         return if (url.startsWith("//")) "https:$url" else url
     }
 
-    private fun JsonObject.obj(key: String) = this[key] as? JsonObject
-    private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+    internal fun JsonObject.obj(key: String) = this[key] as? JsonObject
+    internal fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+}
+
+/** Pulls songs, albums and playlists out of a YouTube Music (WEB_REMIX) browse response. */
+object YouTubeMusicParser {
+    private val p = YouTubeBrowseParser
+
+    fun items(root: JsonElement): List<YtResult> {
+        val out = LinkedHashMap<String, YtResult>()
+        p.walk(root) { key, o ->
+            val r = when (key) {
+                "musicTwoRowItemRenderer" -> twoRow(o)
+                "musicResponsiveListItemRenderer" -> listItem(o)
+                else -> null
+            }
+            if (r != null) out.putIfAbsent(r.url, r)
+            key == "musicTwoRowItemRenderer" || key == "musicResponsiveListItemRenderer"
+        }
+        return out.values.toList()
+    }
+
+    /** A card: a song (watchEndpoint), a playlist (browseId VL…) or an album (its play button's playlist). */
+    private fun twoRow(o: JsonObject): YtResult? = with(p) {
+        val title = text(o["title"]) ?: return null
+        val subtitle = text(o["subtitle"]).orEmpty()
+        val thumb = thumb(o.obj("thumbnailRenderer")?.obj("musicThumbnailRenderer")?.get("thumbnail"))
+        val nav = o.obj("navigationEndpoint")
+        nav?.obj("watchEndpoint")?.str("videoId")?.let { id ->
+            return song(id, title, subtitle, thumb)
+        }
+        val browseId = nav?.obj("browseEndpoint")?.str("browseId") ?: return null
+        val playlistId = when {
+            browseId.startsWith("VL") -> browseId.removePrefix("VL")
+            browseId.startsWith("MPRE") -> firstString(o["thumbnailOverlay"], "playlistId")
+            else -> null // artists, podcasts…
+        } ?: return null
+        if (playlistId.startsWith("RD") && !playlistId.startsWith("RDCLAK")) return null // personal radios
+        YtResult(
+            url = "https://www.youtube.com/playlist?list=$playlistId",
+            title = title,
+            subtitle = subtitle,
+            thumbnail = thumb,
+            durationSec = 0,
+            isPlaylist = true,
+            songCount = 0,
+        )
+    }
+
+    /** A song row in a shelf ("Quick picks"). */
+    private fun listItem(o: JsonObject): YtResult? = with(p) {
+        val id = o.obj("playlistItemData")?.str("videoId") ?: return null
+        val columns = (o["flexColumns"] as? JsonArray)?.map {
+            text((it as? JsonObject)?.obj("musicResponsiveListItemFlexColumnRenderer")?.get("text"))
+        }.orEmpty()
+        val title = columns.firstOrNull() ?: return null
+        val thumb = thumb(o.obj("thumbnail")?.obj("musicThumbnailRenderer")?.get("thumbnail"))
+        song(id, title, columns.getOrNull(1).orEmpty(), thumb)
+    }
+
+    private fun song(id: String, title: String, subtitle: String, thumb: String?) = YtResult(
+        url = "https://www.youtube.com/watch?v=$id",
+        title = title,
+        subtitle = subtitle,
+        thumbnail = thumb,
+        durationSec = 0,
+        isPlaylist = false,
+        songCount = 0,
+    )
+
+    private fun firstString(e: JsonElement?, key: String): String? {
+        var found: String? = null
+        p.walk(e ?: return null) { _, o ->
+            if (found == null) found = with(p) { o.str(key) }
+            found != null
+        }
+        return found
+    }
 }
