@@ -8,3 +8,6 @@ build/
 .kotlin/
 WhatsApp Image*
 .claude/settings.local.json
+/keystore.properties
+*.jks
+*.keystore
