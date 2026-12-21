@@ -153,6 +153,7 @@ class KodiClient(private val http: OkHttpClient, private val conn: Connection) {
                 listOf("title", "artist", "thumbnail", "file", "duration").forEach { add(it) }
             }
         }.jsonObject["items"]?.jsonArray ?: return emptyList()
+        val seen = mutableMapOf<String, Int>()
         return items.mapIndexed { i, el ->
             val o = el.jsonObject
             val file = o.str("file")
@@ -165,6 +166,8 @@ class KodiClient(private val http: OkHttpClient, private val conn: Connection) {
                 subtitle = (o["artist"] as? JsonArray)?.joinToString { it.jsonPrimitive.content }.orEmpty(),
                 artUrl = ytId?.let(YouTubeIds::thumbnail) ?: imageUrl(o.str("thumbnail")),
                 durationSec = o["duration"]?.jsonPrimitive?.longOrNull ?: 0,
+                file = file.orEmpty(),
+                key = file.orEmpty() + "#" + seen.merge(file.orEmpty(), 1, Int::plus),
             )
         }
     }
@@ -172,6 +175,27 @@ class KodiClient(private val http: OkHttpClient, private val conn: Connection) {
     suspend fun removeFromQueue(type: String, index: Int) = call("Playlist.Remove") {
         put("playlistid", if (type == "video") 1 else 0)
         put("position", index)
+    }
+
+    /**
+     * Move [file] (seen at [from]) by [to] - [from] places. The server may have added or removed
+     * items since the phone last looked, so find the file again first.
+     * Kodi has no Playlist.Move, so walk the item step by step with adjacent swaps.
+     */
+    suspend fun moveInQueue(type: String, file: String, from: Int, to: Int) {
+        val files = queue(type).map { it.file }
+        val actual = files.indices.filter { files[it] == file }.minByOrNull { kotlin.math.abs(it - from) } ?: return
+        val target = (to + actual - from).coerceIn(0, files.lastIndex)
+        val step = if (target > actual) 1 else -1
+        var i = actual
+        while (i != target) {
+            call("Playlist.Swap") {
+                put("playlistid", if (type == "video") 1 else 0)
+                put("position1", i)
+                put("position2", i + step)
+            }
+            i += step
+        }
     }
 
     // ---- Favourites and browsing

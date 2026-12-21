@@ -2,6 +2,7 @@ package com.eldadkd.mediacenter.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicNote
@@ -51,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,9 +61,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -302,11 +308,23 @@ private fun QueueView(vm: AppViewModel, queue: List<QueueItem>, current: Int, st
                 Text(describeJob(job), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        // Drag the handle to reorder. While dragging we show a local copy so polling can't jump the list.
+        val rowPx = with(LocalDensity.current) { 64.dp.toPx() }
+        var dragFrom by remember { mutableIntStateOf(-1) }
+        var dragAt by remember { mutableIntStateOf(-1) }
+        var dragOffset by remember { mutableFloatStateOf(0f) }
+        var shown by remember { mutableStateOf(queue) }
+        LaunchedEffect(queue) { if (dragFrom < 0) shown = queue }
         LazyColumn(Modifier.weight(1f)) {
-            items(queue, key = { it.index }) { item ->
+            items(shown, key = { it.key }) { item ->
                 val playing = item.index == current
+                val dragging = dragFrom >= 0 && item.key == shown.getOrNull(dragAt)?.key
                 Row(
-                    Modifier.fillMaxWidth().height(64.dp).background(if (playing) Palette.Surface2 else Palette.Player)
+                    Modifier.then(if (dragging) Modifier else Modifier.animateItem())
+                        .zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer { if (dragging) translationY = dragOffset }
+                        .fillMaxWidth().height(64.dp)
+                        .background(if (dragging) Palette.Surface else if (playing) Palette.Surface2 else Palette.Player)
                         .clickable { vm.playQueueItem(item.index) }.padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -329,6 +347,44 @@ private fun QueueView(vm: AppViewModel, queue: List<QueueItem>, current: Int, st
                             Icon(Icons.Rounded.Close, "הסר מהתור", tint = Palette.Muted, modifier = Modifier.size(18.dp))
                         }
                     }
+                    Icon(
+                        Icons.Rounded.DragHandle, "גרור לשינוי הסדר", tint = Palette.Muted,
+                        modifier = Modifier.size(40.dp).padding(8.dp).pointerInput(item.key) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    dragFrom = shown.indexOfFirst { it.key == item.key }
+                                    dragAt = dragFrom
+                                    dragOffset = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragOffset += amount.y
+                                    // Past half a row: move the item one slot and keep it under the finger.
+                                    val target = when {
+                                        dragOffset > rowPx / 2 && dragAt < shown.lastIndex -> dragAt + 1
+                                        dragOffset < -rowPx / 2 && dragAt > 0 -> dragAt - 1
+                                        else -> dragAt
+                                    }
+                                    if (target != dragAt) {
+                                        shown = shown.toMutableList().apply { add(target, removeAt(dragAt)) }
+                                        dragOffset -= (target - dragAt) * rowPx
+                                        dragAt = target
+                                    }
+                                },
+                                onDragEnd = {
+                                    val (from, to) = dragFrom to dragAt
+                                    dragFrom = -1
+                                    dragOffset = 0f
+                                    vm.moveQueueItem(item.file, from, to)
+                                },
+                                onDragCancel = {
+                                    dragFrom = -1
+                                    dragOffset = 0f
+                                    shown = queue
+                                },
+                            )
+                        },
+                    )
                 }
             }
         }

@@ -31,13 +31,13 @@ UI is Hebrew, right to left. Read `README.md` (Hebrew) for features and build st
      (`newpipeExtractor` in `gradle/libs.versions.toml`).
    - Song → sheet (now / next / end / party) → server `GET /?url=&action=`. Playlist when Kodi idle → plays at once.
    - Mini player shows only while Kodi plays; opens full screen by itself on app start; pull up / down.
-   - Full screen: seek, prev/play/next, shuffle, repeat, stop, stop-after-song, volume, queue (tap to jump, X removes).
+   - Full screen: seek, prev/play/next, shuffle, repeat, stop, stop-after-song, volume, queue (tap to jump, X removes, drag the handle to reorder).
    - Phone volume keys change Kodi volume (HUD on the side).
    - Favourites: pull the top bar down or tap the star. Check against his real Kodi favourites
      (media plays, plugin:// folders browse on the phone, windows open on TV + remote sheet).
    - Menu: status / log / stop all downloads (server), remote, connection. YouTube login is a stub.
    - Share a link from the YouTube app → same sheet.
-4. Known gaps (don't start without asking): QR pairing of family phones, YouTube login, drag-reorder in queue,
+4. Known gaps (don't start without asking): QR pairing of family phones, YouTube login,
    Kodi WebSocket notifications (app polls Kodi every 1 s while on screen).
 
 ## Server: ../osmc-yt-service (uncommitted changes!)

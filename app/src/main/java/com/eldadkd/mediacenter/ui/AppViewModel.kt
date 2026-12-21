@@ -147,6 +147,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var pollJob: Job? = null
     private var lastQueueRefresh = 0L
+    private var queueMoving = false // don't show half-swapped queues while a drag is applied
     private var lastStatusRefresh = 0L
     private var lastPosition = Int.MIN_VALUE
 
@@ -225,7 +226,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _queue.value = emptyList()
             }
             val now = SystemClock.elapsedRealtime()
-            if (state != null && (state.position != lastPosition || now - lastQueueRefresh > 5000)) {
+            if (state != null && !queueMoving && (state.position != lastPosition || now - lastQueueRefresh > 5000)) {
                 lastPosition = state.position
                 lastQueueRefresh = now
                 _queue.value = k.queue(state.type)
@@ -275,6 +276,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         launchKodi {
             removeFromQueue(p.type, index)
             lastQueueRefresh = 0
+        }
+    }
+
+    /** Drag-reorder: show the new order at once, then apply it on Kodi. */
+    fun moveQueueItem(file: String, from: Int, to: Int) {
+        val p = player.value ?: return
+        if (from == to) return
+        _queue.update { q ->
+            if (q.getOrNull(from)?.file != file || to !in q.indices) q // changed meanwhile: wait for Kodi
+            else q.toMutableList().apply { add(to, removeAt(from)) }.mapIndexed { i, item -> item.copy(index = i) }
+        }
+        queueMoving = true
+        launchKodi {
+            try {
+                moveInQueue(p.type, file, from, to)
+            } finally {
+                queueMoving = false
+                lastQueueRefresh = 0
+            }
         }
     }
 

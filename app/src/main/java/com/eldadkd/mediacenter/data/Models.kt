@@ -23,6 +23,10 @@ data class QueueItem(
     val subtitle: String,
     val artUrl: String?,
     val durationSec: Long,
+    /** Kodi's file path; with [key] it identifies the entry even when positions shift. */
+    val file: String = "",
+    /** Stable list key: file plus "#n" for repeats of the same file. */
+    val key: String = "",
 )
 
 data class Volume(val level: Int, val muted: Boolean)
