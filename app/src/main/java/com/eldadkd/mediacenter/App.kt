@@ -31,6 +31,7 @@ class App : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        com.eldadkd.mediacenter.util.CrashLog.install(this)
         settings = SettingsStore(this)
     }
 

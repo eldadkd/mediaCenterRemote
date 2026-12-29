@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -183,6 +185,50 @@ fun AppRoot(vm: AppViewModel) {
         )
         Dialog.None -> Unit
     }
+
+    LastCrashDialog()
+}
+
+/** If the app crashed last time, show what happened so it can be sent on (no adb on family phones). */
+@Composable
+private fun LastCrashDialog() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var crash by remember { mutableStateOf(com.eldadkd.mediacenter.util.CrashLog.read(context)) }
+    val text = crash ?: return
+    fun close() {
+        com.eldadkd.mediacenter.util.CrashLog.clear(context)
+        crash = null
+    }
+    AlertDialog(
+        onDismissRequest = ::close,
+        title = { Text("האפליקציה נסגרה בפעם הקודמת") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                Text("אפשר להעתיק את הפרטים ולשלוח אותם כדי לתקן את הבעיה.", fontSize = 14.sp)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+                ) {
+                    Text(
+                        text,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        color = Palette.Muted,
+                        modifier = Modifier.padding(top = 8.dp).heightIn(max = 320.dp)
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", text))
+                close()
+            }) { Text("העתק וסגור") }
+        },
+        dismissButton = { TextButton(onClick = ::close) { Text("סגור") } },
+    )
 }
 
 enum class MenuAction { YouTubeLogin, Connection, Remote, Status, Log, StopDownloads }

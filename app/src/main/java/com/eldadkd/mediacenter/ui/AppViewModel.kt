@@ -473,11 +473,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val page = application.youTube.search(q, _search.value.filter)
                 _search.update {
-                    it.copy(loading = false, results = page.items, next = page.next, suggestion = page.suggestion)
+                    // YouTube can list the same video twice; the list needs unique keys.
+                    it.copy(loading = false, results = page.items.distinctBy { r -> r.url }, next = page.next, suggestion = page.suggestion)
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // NewPipe's JavaScript engine can throw Errors too
+                android.util.Log.w("Search", "search failed", e)
                 _search.update {
                     it.copy(loading = false, error = "החיפוש נכשל. ייתכן ש-YouTube השתנה וצריך לעדכן את האפליקציה.\n(${e.javaClass.simpleName}: ${e.message})")
                 }
@@ -493,10 +495,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val page = application.youTube.more(next)
-                _search.update { it.copy(loadingMore = false, results = it.results + page.items, next = page.next) }
+                _search.update {
+                    // Later pages often repeat videos from earlier ones.
+                    it.copy(loadingMore = false, results = (it.results + page.items).distinctBy { r -> r.url }, next = page.next)
+                }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Throwable) {
+                android.util.Log.w("Search", "load more failed", e)
                 _search.update { it.copy(loadingMore = false, next = null) }
             }
         }
@@ -534,8 +540,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _account.update {
                     it.copy(
                         loading = false,
-                        playlists = playlists.getOrDefault(emptyList()),
-                        home = home.getOrDefault(emptyList()),
+                        playlists = playlists.getOrDefault(emptyList()).distinctBy { r -> r.url },
+                        home = home.getOrDefault(emptyList()).distinctBy { r -> r.url },
                         error = if (playlists.isFailure && home.isFailure) "לא הצלחתי לטעון את החשבון" else null,
                     )
                 }
