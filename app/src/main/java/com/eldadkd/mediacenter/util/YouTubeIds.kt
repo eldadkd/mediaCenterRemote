@@ -36,11 +36,4 @@ object YouTubeIds {
         Regex("""ytm-(.*) \[[0-9A-Za-z_-]{11}]\.mp3$""").find(decoded)?.let { return it.groupValues[1] }
         return null
     }
-
-    /** True for youtube.com / youtu.be / music.youtube.com links. */
-    fun isYouTubeUrl(text: String): Boolean =
-        Regex("""https?://(www\.|m\.|music\.)?(youtube\.com|youtu\.be)/\S+""").containsMatchIn(text)
-
-    fun extractUrl(text: String): String? =
-        Regex("""https?://(www\.|m\.|music\.)?(youtube\.com|youtu\.be)/\S+""").find(text)?.value
 }

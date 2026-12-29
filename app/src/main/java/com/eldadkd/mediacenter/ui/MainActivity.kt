@@ -7,7 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import com.eldadkd.mediacenter.util.YouTubeIds
+import com.eldadkd.mediacenter.util.SharedText
 
 class MainActivity : ComponentActivity() {
 
@@ -53,7 +53,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        YouTubeIds.extractUrl(text)?.let(vm::shared)
+        // Reopening from "recents" delivers the old share again: don't replay it.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        // CharSequence: some apps share styled text, which getStringExtra drops.
+        SharedText.parse(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())?.let(vm::shared)
     }
 }

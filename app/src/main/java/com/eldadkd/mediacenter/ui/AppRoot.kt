@@ -81,6 +81,15 @@ fun AppRoot(vm: AppViewModel) {
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) {
+        vm.showSearch.collect {
+            showConnection = false
+            showFavourites = false
+            showRemote = false
+            showYouTubeLogin = false
+            dialog = Dialog.None
+        }
+    }
     LaunchedEffect(reach) { if (reach == Reachability.NotConfigured) showConnection = true }
 
     BackHandler(showFavourites) { if (!vm.favourites.value.stack.isEmpty()) vm.browseBack() else showFavourites = false }

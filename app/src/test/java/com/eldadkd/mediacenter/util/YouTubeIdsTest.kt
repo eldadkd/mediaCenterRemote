@@ -24,12 +24,4 @@ class YouTubeIdsTest {
         assertNull(YouTubeIds.fromKodiFile("smb://nas/music/song.mp3"))
         assertNull(YouTubeIds.fromKodiFile(""))
     }
-
-    @Test
-    fun sharedText() {
-        assertEquals(
-            "https://youtu.be/dQw4w9WgXcQ?si=x",
-            YouTubeIds.extractUrl("Check this https://youtu.be/dQw4w9WgXcQ?si=x out"),
-        )
-    }
 }

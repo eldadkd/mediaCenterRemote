@@ -21,6 +21,7 @@ import com.eldadkd.mediacenter.data.Volume
 import com.eldadkd.mediacenter.data.YouTubeAccount
 import com.eldadkd.mediacenter.data.YtResult
 import com.eldadkd.mediacenter.data.YtServerClient
+import com.eldadkd.mediacenter.util.SharedText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -79,7 +80,7 @@ data class PlaylistView(
 
 data class UpdateState(val release: AppRelease, val progress: Float? = null)
 
-/** A song or playlist the user tapped (or shared) and is choosing what to do with. */
+/** A song or playlist the user tapped and is choosing what to do with. */
 data class PendingChoice(val url: String, val title: String, val subtitle: String, val thumbnail: String?, val isPlaylist: Boolean)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -144,6 +145,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    /** Shared text is being searched: close whatever covers the search screen. */
+    private val _showSearch = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val showSearch: SharedFlow<Unit> = _showSearch.asSharedFlow()
 
     private var pollJob: Job? = null
     private var lastQueueRefresh = 0L
@@ -381,8 +386,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun shared(url: String) {
-        _choice.value = PendingChoice(url, "קישור ששותף", url, null, url.contains("list="))
+    /** From Android's share menu: a YouTube link plays at once, any other text is searched. */
+    fun shared(share: SharedText) {
+        _choice.value = null
+        when (share) {
+            is SharedText.Link -> send(share.url, PlayAction.Play)
+            is SharedText.Query -> {
+                // now-playing would cover the results (stoppedAt: onStart may run after this)
+                autoExpandPending = false
+                stoppedAt = 0L
+                collapse()
+                closePlaylist()
+                _showSearch.tryEmit(Unit)
+                runSearch(share.text)
+            }
+        }
     }
 
     fun dismissChoice() { _choice.value = null }

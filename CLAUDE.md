@@ -36,7 +36,8 @@ UI is Hebrew, right to left. Read `README.md` (Hebrew) for features and build st
    - Favourites: pull the top bar down or tap the star. Check against his real Kodi favourites
      (media plays, plugin:// folders browse on the phone, windows open on TV + remote sheet).
    - Menu: status / log / stop all downloads (server), remote, connection. YouTube login is a stub.
-   - Share a link from the YouTube app → same sheet.
+   - Share a YouTube link → plays at once (`/?action=play`, replaces the queue). Share any other text → searched in the app
+     (`util/SharedText.kt`).
 4. Known gaps (don't start without asking): QR pairing of family phones, YouTube login,
    Kodi WebSocket notifications (app polls Kodi every 1 s while on screen).
 
